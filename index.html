@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172554"><link rel="manifest" href="manifest.webmanifest">
+<title>PokéBinder</title><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><div class="brand">⚡ PokéBinder</div><div class="sub">One favorite card for every Pokémon</div></header>
+<main>
+  <section class="stats"><div><strong id="ownedCount">0</strong><span>Represented</span></div><div><strong id="missingCount">—</strong><span>Still missing</span></div><div><strong id="progress">0%</strong><span>Progress</span></div></section>
+  <div class="progress"><div id="progressBar"></div></div>
+  <nav><button class="tab active" data-tab="scan">Scan</button><button class="tab" data-tab="collection">Collection</button><button class="tab" data-tab="missing">Missing</button></nav>
+
+  <section id="scan" class="panel">
+    <h2>Scan a card</h2><p class="hint">Take a close, well-lit photo of one Pokémon card. The app reads the Pokémon name and checks its National Pokédex number.</p>
+    <label class="filebtn">📷 Scan Pokémon card<input id="cardPhoto" type="file" accept="image/*" capture="environment"></label>
+    <div id="cardPreview" class="preview"></div><div id="cardStatus" class="status" aria-live="polite"></div>
+    <div class="divider"></div>
+    <h2>Scan a binder page</h2><p class="hint">Photograph a full 3×3 page of your printed placeholder cards. Keep the page straight and fill the frame. The app reads each pocket's name and number and records those Pokémon as <b>missing</b> until you add a real card.</p>
+    <label class="filebtn secondary">🗂️ Scan 9-pocket page<input id="pagePhoto" type="file" accept="image/*" capture="environment"></label>
+    <div id="pagePreview" class="preview"></div><div id="pageStatus" class="status" aria-live="polite"></div>
+    <p class="small">Tip: For best results, scan a page at a time. Review the nine detected slots before saving.</p>
+    <div id="pageReview"></div>
+  </section>
+
+  <section id="collection" class="panel hidden">
+    <h2>Your collection</h2><div class="tools"><input id="searchOwned" placeholder="Search Pokémon or #..." type="search"><button id="exportBtn" class="smallbtn">Export</button></div>
+    <div id="ownedList" class="pokemon-grid"></div>
+  </section>
+  <section id="missing" class="panel hidden">
+    <h2>Missing Pokémon</h2><p class="hint">Pokémon with a known National Pokédex number that you haven't marked as represented.</p>
+    <input id="searchMissing" placeholder="Search missing Pokémon or #..." type="search">
+    <div id="missingList" class="pokemon-grid"></div>
+  </section>
+</main>
+<footer>Saved on this phone · Export a backup regularly</footer>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="app.js"></script>
+</body></html>
