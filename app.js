@@ -25,46 +25,84 @@ function matchName(raw){
  if(!n)return null;
  let hit=species.find(s=>norm(s.name)===n);
  if(hit)return hit;
- // OCR commonly reads spaces or punctuation inconsistently.
- hit=species.find(s=>n.includes(norm(s.name))||norm(s.name).includes(n)&&n.length>4);
+ // OCR often adds card suffixes (ex, V, VMAX) or HP text after the Pokémon name.
+ // Prefer longer species names to avoid short-name false positives.
+ const ordered=[...species].filter(s=>norm(s.name).length>=4).sort((a,b)=>norm(b.name).length-norm(a.name).length);
+ hit=ordered.find(s=>n.includes(norm(s.name)));
  return hit||null;
 }
-async function ocr(file,progressEl){
- if(!window.Tesseract)throw Error("OCR library did not load. Check your internet connection.");
- const worker=await Tesseract.createWorker("eng",1,{logger:m=>{if(m.status==="recognizing text")progressEl.textContent=`Reading image… ${Math.round(m.progress*100)}%`}});
- try{const {data}=await worker.recognize(file);return data.text}finally{await worker.terminate()}
+function makeCrop(source, sx, sy, sw, sh, enhance=true){
+ const w=source.naturalWidth||source.width, h=source.naturalHeight||source.height;
+ const canvas=document.createElement('canvas');
+ const scale=2.5;
+ canvas.width=Math.max(1,Math.round(w*sw*scale));
+ canvas.height=Math.max(1,Math.round(h*sh*scale));
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ if(enhance)ctx.filter='grayscale(1) contrast(1.65) brightness(1.12)';
+ ctx.drawImage(source,Math.round(w*sx),Math.round(h*sy),Math.round(w*sw),Math.round(h*sh),0,0,canvas.width,canvas.height);
+ ctx.filter='none';
+ return canvas;
+}
+async function readCardName(file,progressEl){
+ if(!window.Tesseract)throw Error('The text-recognition library did not load. Check your internet connection and reload.');
+ const img=new Image();
+ const objectUrl=URL.createObjectURL(file);
+ try{
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Could not open that photo. Please try another picture.'));img.src=objectUrl});
+  // Pokémon card names normally sit in the top band. Read several overlapping crops,
+  // including a wider crop for cards with unusual layouts, rather than OCRing the whole card only.
+  const crops=[
+   makeCrop(img,0.08,0.07,0.84,0.25,true),
+   makeCrop(img,0.12,0.08,0.76,0.20,false),
+   makeCrop(img,0.04,0.03,0.92,0.36,true),
+   makeCrop(img,0,0,1,1,false)
+  ];
+  const worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')progressEl.textContent=`Reading card title… ${Math.round(m.progress*100)}%`}});
+  let combined='';
+  try{
+   if(worker.setParameters && Tesseract.PSM) await worker.setParameters({tessedit_pageseg_mode:Tesseract.PSM.SINGLE_BLOCK,preserve_interword_spaces:'1'});
+   for(let i=0;i<crops.length;i++){
+    progressEl.textContent=`Checking card title (${i+1}/${crops.length})…`;
+    const result=await worker.recognize(crops[i]);
+    combined+='\n'+(result.data.text||'');
+   }
+  }finally{await worker.terminate()}
+  return combined.trim();
+ }finally{URL.revokeObjectURL(objectUrl)}
 }
 function extractSpecies(text){
- const lines=text.split(/\n/).map(x=>x.trim()).filter(Boolean);
- // Placeholder cards print the Pokémon name prominently and its # beneath it.
- const matches=[];
- for(const line of lines){
-   const cleaned=line.replace(/[^A-Za-zÀ-ÿ0-9' .-]/g," ").trim();
-   const m=matchName(cleaned);
-   if(m&&!matches.some(x=>x.id===m.id))matches.push(m);
- }
- return matches;
+ const n=norm(text);
+ if(!n)return [];
+ // Match longer names first. This handles "Arboliva ex", "Pikachu V" and
+ // other card suffixes without treating the suffix as part of the species.
+ const matches=species.filter(s=>{
+  const name=norm(s.name);
+  return name.length>=4 && n.includes(name);
+ }).sort((a,b)=>norm(b.name).length-norm(a.name).length);
+ return matches.slice(0,8).sort((a,b)=>a.id-b.id);
 }
-$("cardPhoto").addEventListener("change",async e=>{
+$('cardPhoto').addEventListener('change',async e=>{
  const f=e.target.files[0];if(!f)return;
- $("cardPreview").innerHTML=`<img src="${URL.createObjectURL(f)}">`;
- $("cardStatus").textContent="Preparing scan…";
+ const previewUrl=URL.createObjectURL(f);
+ $('cardPreview').innerHTML='';
+ const preview=document.createElement('img');preview.src=previewUrl;preview.alt='Card selected for scanning';
+ $('cardPreview').append(preview);
+ $('cardStatus').textContent='Preparing card-title scan…';
  try{
-  const txt=await ocr(f,$("cardStatus"));
+  if(!species.length)throw Error('The Pokémon index is not ready yet. Wait for it to finish loading, then try again.');
+  const txt=await readCardName(f,$('cardStatus'));
   const found=extractSpecies(txt);
   if(found.length===1){
-   const p=found[0],owned=db.owned[p.id];
-   $("cardStatus").innerHTML="";
-   showCardResult(p,!!owned);
+   const p=found[0];showCardResult(p,!!db.owned[p.id]);
   }else if(found.length>1){
-   $("cardStatus").textContent="More than one Pokémon name may have been read. Choose the correct match:";
+   $('cardStatus').textContent='I found several possible names. Choose the Pokémon printed at the top of the card:';
    showChoices(found);
   }else{
-   $("cardStatus").textContent="I couldn't confidently read the Pokémon name. Try a clearer, closer photo, or add it manually.";
+   $('cardStatus').textContent='I still could not read the name confidently. You can search for the Pokémon manually below. OCR text: '+(txt.replace(/\s+/g,' ').slice(0,180)||'(no text detected)');
    showManual();
   }
- }catch(err){$("cardStatus").textContent=err.message}
- e.target.value="";
+ }catch(err){$('cardStatus').textContent=err.message;showManual()}
+ e.target.value='';
 });
 function showCardResult(p,owned){
  const box=document.createElement("div");box.className="pokemon";

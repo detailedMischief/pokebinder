@@ -24,3 +24,13 @@ The app must be served from HTTPS (or localhost) for camera/PWA features. Easies
 
 ## Next engineering step
 Replace whole-page OCR with guided 9-cell cropping/rectification and confidence-scored extraction of the printed `#` field. Add a manual correction flow and optional camera retake for each pocket. For card identification, add image matching against a current maintained Pokémon card catalog, rather than relying only on OCR.
+
+
+## Version 0.2 scanner update
+- Individual-card scanning now OCRs several enlarged crops from the top title band, where the Pokémon name is normally printed, plus a full-image fallback.
+- Image preprocessing applies grayscale/contrast enhancement to selected crops.
+- Name matching ignores card suffixes such as `ex`, `V`, and `VMAX` by matching the underlying species name.
+- When OCR is uncertain, the app shows the recognized text and manual search instead of silently guessing.
+
+### Updating an existing GitHub Pages deployment
+Upload and commit the updated `app.js` and `sw.js` files to the repository root, replacing the old files. Keep the existing `index.html`, `styles.css`, and `manifest.webmanifest`. The service-worker cache version was bumped so clients can receive the new scanner code. On Android Chrome, close the installed app completely and reopen it; if the old version persists, open the site in Chrome, refresh, then relaunch the installed app.
