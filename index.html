@@ -13,8 +13,25 @@
   <nav><button class="tab active" data-tab="scan">Scan</button><button class="tab" data-tab="collection">Collection</button><button class="tab" data-tab="missing">Missing</button></nav>
 
   <section id="scan" class="panel">
-    <h2>Scan a card</h2><p class="hint">Take a close, well-lit photo of one Pokémon card. The app reads the Pokémon name and checks its National Pokédex number.</p>
-    <label class="filebtn">📷 Scan Pokémon card<input id="cardPhoto" type="file" accept="image/*" capture="environment"></label>
+    <h2>Scan a card</h2><p class="hint">Place the whole card inside the green outline. Align the card's top edge with the yellow target; a little movement below the target is okay. Keep the top edge below the red too-high limit. The scanner checks several overlapping name bands down the card.</p>
+    <div class="camera-controls">
+      <button id="startCamera" class="filebtn">📷 Open camera</button>
+      <button id="captureCard" class="filebtn secondary" disabled>Capture card</button>
+      <button id="stopCamera" class="smallbtn" disabled>Close camera</button>
+    </div>
+    <div id="cameraStage" class="camera-stage hidden">
+      <video id="cameraVideo" autoplay playsinline muted></video>
+      <div class="card-guide" aria-hidden="true">
+        <div class="too-high"><span>TOO HIGH LIMIT</span></div>
+        <div class="guide-label">GREEN OUTLINE · CARD TARGET</div>
+        <div class="checkpoint cp1"><span>NAME CHECK 1 · PRIMARY</span></div>
+        <div class="checkpoint cp2"><span>NAME CHECK 2</span></div>
+        <div class="checkpoint cp3"><span>NAME CHECK 3</span></div>
+        <div class="checkpoint cp4"><span>NAME CHECK 4</span></div>
+      </div>
+    </div>
+    <p class="small">The yellow guides are visual checkpoints, not strict alignment requirements. The scanner checks overlapping strips from the upper name area farther down to tolerate a card held slightly low.</p>
+    <label class="filebtn upload-fallback">Choose existing card photo<input id="cardPhoto" type="file" accept="image/*" capture="environment"></label>
     <div id="cardPreview" class="preview"></div><div id="cardStatus" class="status" aria-live="polite"></div>
     <div class="divider"></div>
     <h2>Scan a binder page</h2><p class="hint">Photograph a full 3×3 page of your printed placeholder cards. Keep the page straight and fill the frame. The app reads each pocket's name and number and records those Pokémon as <b>missing</b> until you add a real card.</p>

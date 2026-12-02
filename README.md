@@ -34,3 +34,23 @@ Replace whole-page OCR with guided 9-cell cropping/rectification and confidence-
 
 ### Updating an existing GitHub Pages deployment
 Upload and commit the updated `app.js` and `sw.js` files to the repository root, replacing the old files. Keep the existing `index.html`, `styles.css`, and `manifest.webmanifest`. The service-worker cache version was bumped so clients can receive the new scanner code. On Android Chrome, close the installed app completely and reopen it; if the old version persists, open the site in Chrome, refresh, then relaunch the installed app.
+
+
+## Version 0.3 scanner fix
+The card scanner no longer assumes the card fills the whole photo. It scans overlapping horizontal bands down the full image, plus a whole-image fallback. The service worker cache version is bumped and old caches are deleted on activation so updated app files are not trapped behind stale cache entries. Upload `app.js` and `sw.js` to the repository root, then refresh the app.
+
+## Version 0.4 guided camera
+- Adds a live rear-camera preview with a green card placement border and three horizontal alignment/checkpoint guides.
+- Captures the camera frame from the live preview and runs multiple overlapping OCR bands, including several dedicated name-area checkpoints.
+- Keeps the existing photo upload fallback.
+- Uses a portrait camera stream and bumps the service-worker cache to v4.
+- Also includes a general OCR helper for the binder-page scanner.
+Upload `index.html`, `styles.css`, `app.js`, and `sw.js` to the repository root, replacing the existing files. Commit to `main`.
+
+## Version 0.5 refined guided scanner
+- Red "too high" limit is just above the green card outline.
+- Green outline indicates the target card placement; yellow name checkpoints begin near the top and continue downward to tolerate low placement.
+- Live camera overlay proportions match a portrait 9:16 preview with a portrait trading-card guide.
+- OCR uses the guide geometry to search overlapping strips from the name area downward, then upper-frame and full-frame fallbacks.
+- Cache version bumped to v5.
+Upload `index.html`, `styles.css`, `app.js`, and `sw.js` into the repository root, replacing prior versions. Commit to `main`.

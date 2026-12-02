@@ -49,26 +49,57 @@ async function readCardName(file,progressEl){
  const objectUrl=URL.createObjectURL(file);
  try{
   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Could not open that photo. Please try another picture.'));img.src=objectUrl});
-  // Pokémon card names normally sit in the top band. Read several overlapping crops,
-  // including a wider crop for cards with unusual layouts, rather than OCRing the whole card only.
-  const crops=[
-   makeCrop(img,0.08,0.07,0.84,0.25,true),
-   makeCrop(img,0.12,0.08,0.76,0.20,false),
-   makeCrop(img,0.04,0.03,0.92,0.36,true),
-   makeCrop(img,0,0,1,1,false)
+  const w=img.naturalWidth,h=img.naturalHeight;
+  // Do not assume the card fills the photo. Scan overlapping horizontal bands
+  // down the full image because phone photos often include hands/table around it.
+  const crops=[];
+  // Live-camera green guide geometry: x=11%, y=7%, width=78%, card AR≈0.714.
+  // OCR bands are mapped into the guide, then overlap downward to handle a low card.
+  const guide={x:0.11,y:0.07,w:0.78,h:0.78/0.714};
+  const nameBands=[
+   [0.105,0.105],[0.145,0.115],[0.185,0.12],
+   [0.225,0.12],[0.265,0.12],[0.31,0.13],
+   [0.36,0.14],[0.41,0.14]
   ];
-  const worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')progressEl.textContent=`Reading card title… ${Math.round(m.progress*100)}%`}});
+  for(const [relY,relH] of nameBands){
+   const y=guide.y+guide.h*relY;
+   const h=guide.h*relH;
+   if(y+h<0.96)crops.push(makeCrop(img,guide.x+guide.w*0.035,y,guide.w*0.93,h,true));
+  }
+  // Wider checkpoints cover title bars with different card templates.
+  for(const [relY,relH] of [[0.07,0.20],[0.16,0.22],[0.25,0.22],[0.34,0.22]]){
+   const y=guide.y+guide.h*relY,h=guide.h*relH;
+   if(y+h<0.97)crops.push(makeCrop(img,guide.x,y,guide.w,h,true));
+  }
+  // Fall back to upper image and full frame for unusual framing/layouts.
+  crops.push(makeCrop(img,0.02,0.02,0.96,0.48,false));
+  crops.push(makeCrop(img,0,0,1,1,false));
+  const worker=await Tesseract.createWorker('eng',1,{logger:m=>{
+   if(m.status==='recognizing text')progressEl.textContent=`Reading card (${Math.round(m.progress*100)}%)…`;
+  }});
   let combined='';
   try{
-   if(worker.setParameters && Tesseract.PSM) await worker.setParameters({tessedit_pageseg_mode:Tesseract.PSM.SINGLE_BLOCK,preserve_interword_spaces:'1'});
+   if(worker.setParameters && Tesseract.PSM) await worker.setParameters({
+    tessedit_pageseg_mode:Tesseract.PSM.SPARSE_TEXT,
+    preserve_interword_spaces:'1'
+   });
    for(let i=0;i<crops.length;i++){
-    progressEl.textContent=`Checking card title (${i+1}/${crops.length})…`;
+    progressEl.textContent=`Searching for the Pokémon name (${i+1}/${crops.length})…`;
     const result=await worker.recognize(crops[i]);
-    combined+='\n'+(result.data.text||'');
+    const line=(result.data.text||'').trim();
+    if(line)combined+='\n'+line;
    }
   }finally{await worker.terminate()}
   return combined.trim();
  }finally{URL.revokeObjectURL(objectUrl)}
+}
+async function ocr(file,progressEl){
+ if(!window.Tesseract)throw Error('The text-recognition library did not load. Check your internet connection.');
+ const worker=await Tesseract.createWorker('eng',1,{logger:m=>{
+  if(m.status==='recognizing text')progressEl.textContent=`Reading binder page (${Math.round(m.progress*100)}%)…`;
+ }});
+ try{const {data}=await worker.recognize(file);return data.text||''}
+ finally{await worker.terminate()}
 }
 function extractSpecies(text){
  const n=norm(text);
@@ -81,8 +112,8 @@ function extractSpecies(text){
  }).sort((a,b)=>norm(b.name).length-norm(a.name).length);
  return matches.slice(0,8).sort((a,b)=>a.id-b.id);
 }
-$('cardPhoto').addEventListener('change',async e=>{
- const f=e.target.files[0];if(!f)return;
+async function processCardFile(f){
+ if(!f)return;
  const previewUrl=URL.createObjectURL(f);
  $('cardPreview').innerHTML='';
  const preview=document.createElement('img');preview.src=previewUrl;preview.alt='Card selected for scanning';
@@ -98,12 +129,50 @@ $('cardPhoto').addEventListener('change',async e=>{
    $('cardStatus').textContent='I found several possible names. Choose the Pokémon printed at the top of the card:';
    showChoices(found);
   }else{
-   $('cardStatus').textContent='I still could not read the name confidently. You can search for the Pokémon manually below. OCR text: '+(txt.replace(/\s+/g,' ').slice(0,180)||'(no text detected)');
+   $('cardStatus').textContent='I still could not read the name confidently. You can search manually below. OCR text: '+(txt.replace(/\s+/g,' ').slice(0,420)||'(no text detected)');
    showManual();
   }
  }catch(err){$('cardStatus').textContent=err.message;showManual()}
+}
+$('cardPhoto').addEventListener('change',async e=>{
+ const f=e.target.files[0];
+ await processCardFile(f);
  e.target.value='';
 });
+
+// Guided live camera. The visual frame is a placement guide; the full frame is
+// captured so the overlapping OCR checkpoints have room to compensate.
+let cameraStream=null;
+const video=$('cameraVideo'), stage=$('cameraStage');
+$('startCamera').addEventListener('click',async()=>{
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Live camera access is not available here. Use Choose existing card photo instead.');
+  cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1080},height:{ideal:1920}}});
+  video.srcObject=cameraStream;await video.play();
+  stage.classList.remove('hidden');
+  $('captureCard').disabled=false;$('stopCamera').disabled=false;
+  $('startCamera').disabled=true;
+  $('cardStatus').textContent='Fit the card inside the green border. Align its top edge and name with the yellow NAME CHECK guide. Keep all four edges visible.';
+ }catch(err){$('cardStatus').textContent=err.message||'Could not open the camera. Check Chrome camera permission.'}
+});
+function stopCamera(){
+ if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
+ video.srcObject=null;stage.classList.add('hidden');
+ $('captureCard').disabled=true;$('stopCamera').disabled=true;$('startCamera').disabled=false;
+}
+$('stopCamera').addEventListener('click',stopCamera);
+$('captureCard').addEventListener('click',async()=>{
+ if(!cameraStream||!video.videoWidth)return;
+ const canvas=document.createElement('canvas');
+ canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+ canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.94));
+ if(!blob){$('cardStatus').textContent='Could not capture the photo. Try again.';return}
+ stopCamera();
+ const f=new File([blob],'pokebinder-card.jpg',{type:'image/jpeg'});
+ await processCardFile(f);
+});
+
 function showCardResult(p,owned){
  const box=document.createElement("div");box.className="pokemon";
  box.innerHTML=`<div class="dex">#${String(p.id).padStart(3,"0")}</div><div><div class="pname">${pretty(p.name)}</div><div class="pmeta">${owned?"Already represented in your binder":"Not represented yet"}</div></div>`;
